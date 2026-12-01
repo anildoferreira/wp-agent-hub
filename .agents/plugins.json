@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "path": "C:/Users/user/dev-agente/governanca_antigravity/project_plugins",
+      "include_only": [
+        "wordpress-local-suite"
+      ]
+    }
+  ]
+}
