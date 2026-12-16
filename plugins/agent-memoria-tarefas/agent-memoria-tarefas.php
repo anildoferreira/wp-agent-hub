@@ -37,6 +37,10 @@ add_filter( 'agent_hub_register_skills', function ( $skills ) {
 });
 
 add_filter( 'agent_hub_register_tools', function ( $tools ) {
+    $allowed_dominios    = [ 'trabalho', 'estudos', 'pessoal', 'sistema' ];
+    $allowed_prioridades = [ 'P0', 'P1', 'P2' ];
+    $allowed_statuses    = [ 'PENDENTE', 'EM_ANDAMENTO', 'CONCLUIDO' ];
+
     $tools[] = [
         'name'        => 'memoria_salvar',
         'skill'       => 'memoria-e-tarefas',
@@ -51,17 +55,32 @@ add_filter( 'agent_hub_register_tools', function ( $tools ) {
             ],
             'required'   => [ 'titulo', 'conteudo' ],
         ],
-        'callback'    => function ( $args ) {
+        'callback'    => function ( $args ) use ( $allowed_dominios ) {
+            $titulo   = isset( $args['titulo'] ) ? trim( sanitize_text_field( (string) $args['titulo'] ) ) : '';
+            $conteudo = isset( $args['conteudo'] ) ? trim( wp_kses_post( (string) $args['conteudo'] ) ) : '';
+            if ( $titulo === '' || $conteudo === '' ) {
+                return new WP_Error( 'missing_required_fields', 'Parametros "titulo" e "conteudo" sao obrigatorios.', [ 'status' => 400 ] );
+            }
+
+            $dominio = isset( $args['dominio'] ) && trim( (string) $args['dominio'] ) !== ''
+                ? strtolower( sanitize_text_field( (string) $args['dominio'] ) )
+                : 'sistema';
+            if ( ! in_array( $dominio, $allowed_dominios, true ) ) {
+                return new WP_Error( 'invalid_dominio', 'Dominio invalido. Use trabalho, estudos, pessoal ou sistema.', [ 'status' => 400 ] );
+            }
+
             $post_id = wp_insert_post([
                 'post_type'    => 'agent_memory',
                 'post_status'  => 'publish',
-                'post_title'   => sanitize_text_field( $args['titulo'] ?? 'Memoria sem titulo' ),
-                'post_content' => wp_kses_post( $args['conteudo'] ?? '' ),
-            ]);
-            if ( is_wp_error( $post_id ) ) return $post_id;
-            update_post_meta( $post_id, '_agent_dominio', sanitize_text_field( $args['dominio'] ?? 'sistema' ) );
-            update_post_meta( $post_id, '_agent_tags', sanitize_text_field( $args['tags'] ?? '' ) );
-            return [ 'memory_id' => $post_id, 'titulo' => get_the_title( $post_id ), 'saved' => true ];
+                'post_title'   => $titulo,
+                'post_content' => $conteudo,
+            ], true );
+            if ( is_wp_error( $post_id ) || ! $post_id ) {
+                return is_wp_error( $post_id ) ? $post_id : new WP_Error( 'memory_insert_failed', 'Falha ao salvar memoria.', [ 'status' => 500 ] );
+            }
+            update_post_meta( $post_id, '_agent_dominio', $dominio );
+            update_post_meta( $post_id, '_agent_tags', sanitize_text_field( (string) ( $args['tags'] ?? '' ) ) );
+            return [ 'memory_id' => intval( $post_id ), 'titulo' => get_the_title( $post_id ), 'dominio' => $dominio, 'saved' => true ];
         },
     ];
 
@@ -77,15 +96,19 @@ add_filter( 'agent_hub_register_tools', function ( $tools ) {
                 'limit'   => [ 'type' => 'integer', 'description' => 'Maximo de registros (padrao 10).' ],
             ],
         ],
-        'callback'    => function ( $args ) {
+        'callback'    => function ( $args ) use ( $allowed_dominios ) {
             $q_args = [
                 'post_type'      => 'agent_memory',
                 'post_status'    => 'publish',
                 'posts_per_page' => max( 1, min( 50, intval( $args['limit'] ?? 10 ) ) ),
-                's'              => sanitize_text_field( $args['query'] ?? '' ),
+                's'              => sanitize_text_field( (string) ( $args['query'] ?? '' ) ),
             ];
-            if ( ! empty( $args['dominio'] ) ) {
-                $q_args['meta_query'] = [[ 'key' => '_agent_dominio', 'value' => sanitize_text_field( $args['dominio'] ) ]];
+            if ( isset( $args['dominio'] ) && trim( (string) $args['dominio'] ) !== '' ) {
+                $dominio = strtolower( sanitize_text_field( (string) $args['dominio'] ) );
+                if ( ! in_array( $dominio, $allowed_dominios, true ) ) {
+                    return new WP_Error( 'invalid_dominio', 'Dominio invalido. Use trabalho, estudos, pessoal ou sistema.', [ 'status' => 400 ] );
+                }
+                $q_args['meta_query'] = [[ 'key' => '_agent_dominio', 'value' => $dominio ]];
             }
             $posts = get_posts( $q_args );
             $items = [];
@@ -117,18 +140,32 @@ add_filter( 'agent_hub_register_tools', function ( $tools ) {
             ],
             'required'   => [ 'titulo' ],
         ],
-        'callback'    => function ( $args ) {
+        'callback'    => function ( $args ) use ( $allowed_prioridades ) {
+            $titulo = isset( $args['titulo'] ) ? trim( sanitize_text_field( (string) $args['titulo'] ) ) : '';
+            if ( $titulo === '' ) {
+                return new WP_Error( 'missing_titulo', 'Parametro "titulo" e obrigatorio.', [ 'status' => 400 ] );
+            }
+
+            $prioridade = isset( $args['prioridade'] ) && trim( (string) $args['prioridade'] ) !== ''
+                ? strtoupper( sanitize_text_field( (string) $args['prioridade'] ) )
+                : 'P1';
+            if ( ! in_array( $prioridade, $allowed_prioridades, true ) ) {
+                return new WP_Error( 'invalid_prioridade', 'Prioridade invalida. Use P0, P1 ou P2.', [ 'status' => 400 ] );
+            }
+
             $post_id = wp_insert_post([
                 'post_type'    => 'agent_task',
                 'post_status'  => 'publish',
-                'post_title'   => sanitize_text_field( $args['titulo'] ?? 'Nova Tarefa' ),
-                'post_content' => wp_kses_post( $args['instrucoes'] ?? '' ),
-            ]);
-            if ( is_wp_error( $post_id ) ) return $post_id;
-            update_post_meta( $post_id, '_task_priority', sanitize_text_field( $args['prioridade'] ?? 'P1' ) );
-            update_post_meta( $post_id, '_task_agent', sanitize_text_field( $args['agente'] ?? 'geral' ) );
+                'post_title'   => $titulo,
+                'post_content' => wp_kses_post( (string) ( $args['instrucoes'] ?? '' ) ),
+            ], true );
+            if ( is_wp_error( $post_id ) || ! $post_id ) {
+                return is_wp_error( $post_id ) ? $post_id : new WP_Error( 'task_insert_failed', 'Falha ao criar tarefa.', [ 'status' => 500 ] );
+            }
+            update_post_meta( $post_id, '_task_priority', $prioridade );
+            update_post_meta( $post_id, '_task_agent', sanitize_text_field( (string) ( $args['agente'] ?? 'geral' ) ) );
             update_post_meta( $post_id, '_task_status', 'PENDENTE' );
-            return [ 'task_id' => $post_id, 'status' => 'PENDENTE', 'prioridade' => get_post_meta( $post_id, '_task_priority', true ) ];
+            return [ 'task_id' => intval( $post_id ), 'status' => 'PENDENTE', 'prioridade' => $prioridade ];
         },
     ];
 
@@ -143,14 +180,18 @@ add_filter( 'agent_hub_register_tools', function ( $tools ) {
                 'limit'  => [ 'type' => 'integer', 'description' => 'Quantidade maxima (padrao 15).' ],
             ],
         ],
-        'callback'    => function ( $args ) {
+        'callback'    => function ( $args ) use ( $allowed_statuses ) {
             $q_args = [
                 'post_type'      => 'agent_task',
                 'post_status'    => 'publish',
                 'posts_per_page' => max( 1, min( 50, intval( $args['limit'] ?? 15 ) ) ),
             ];
-            if ( ! empty( $args['status'] ) ) {
-                $q_args['meta_query'] = [[ 'key' => '_task_status', 'value' => sanitize_text_field( $args['status'] ) ]];
+            if ( isset( $args['status'] ) && trim( (string) $args['status'] ) !== '' ) {
+                $status = strtoupper( sanitize_text_field( (string) $args['status'] ) );
+                if ( ! in_array( $status, $allowed_statuses, true ) ) {
+                    return new WP_Error( 'invalid_status', 'Status invalido. Use PENDENTE, EM_ANDAMENTO ou CONCLUIDO.', [ 'status' => 400 ] );
+                }
+                $q_args['meta_query'] = [[ 'key' => '_task_status', 'value' => $status ]];
             }
             $posts = get_posts( $q_args );
             $tasks = [];

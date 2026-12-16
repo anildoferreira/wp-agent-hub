@@ -1,2 +1,15 @@
 .env
+.env.*
 *.log
+*.bak
+*.sql
+*.dump
+*.pem
+*.key
+*.p12
+*.pfx
+.DS_Store
+Thumbs.db
+vendor/
+node_modules/
+__pycache__/
