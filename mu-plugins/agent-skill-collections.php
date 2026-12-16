@@ -18,9 +18,15 @@ function agent_hub_is_skill_enabled( $skill_slug ) {
 
 function agent_hub_get_registered_skills() {
     $skills = apply_filters( 'agent_hub_register_skills', [] );
+    if ( ! is_array( $skills ) ) {
+        return [];
+    }
     $disabled = agent_hub_get_disabled_skills();
     $out = [];
     foreach ( $skills as $slug => $meta ) {
+        if ( ! is_array( $meta ) ) {
+            continue;
+        }
         $key = is_string( $slug ) ? $slug : ( $meta['slug'] ?? 'default' );
         $out[] = [
             'slug'        => $key,
@@ -51,10 +57,17 @@ add_action( 'rest_api_init', function () {
     register_rest_route( 'agentes/v1', '/skills/toggle', [
         'methods'             => 'POST',
         'callback'            => function ( WP_REST_Request $req ) {
-            $slug = sanitize_key( $req->get_param( 'slug' ) );
-            $enabled = (bool) $req->get_param( 'enabled' );
+            $slug = sanitize_key( (string) $req->get_param( 'slug' ) );
             if ( empty( $slug ) ) {
                 return new WP_Error( 'missing_slug', 'Parametro slug obrigatorio.', [ 'status' => 400 ] );
+            }
+            $raw_enabled = $req->get_param( 'enabled' );
+            if ( $raw_enabled === null || $raw_enabled === '' ) {
+                return new WP_Error( 'missing_enabled', 'Parametro enabled obrigatorio (true/false).', [ 'status' => 400 ] );
+            }
+            $enabled = filter_var( $raw_enabled, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE );
+            if ( $enabled === null ) {
+                return new WP_Error( 'invalid_enabled', 'Parametro enabled deve ser booleano (true/false).', [ 'status' => 400 ] );
             }
             $disabled = agent_hub_get_disabled_skills();
             if ( $enabled ) {
